@@ -3200,6 +3200,31 @@ export class Swarm{
    b.ram[address-0x8000]=value
   };
  }
+ beginLifeLoss(reserves,captured){
+  const b=this.board,r=b.ram;
+  r[0x1820]=reserves;
+  if(captured){
+   // The duel handles towing. Hand the missing pilot to the cabinet restart task.
+   for(const k of [0x1014,0x1015,0x1025,0x19b9,0x1217,0x1362])r[k]=0;
+   r[0x1213]=1;
+  }else{
+   // Dispatch the Rev. B collision handler with E = the single fighter slot.
+   // It schedules the explosion, return to formation, READY and replacement.
+   const page=b.cpus[1].memorymap[5].base;
+   page.set([0x1e,0x62,0xc3,0x39,0x06],0xee);
+   r[0x1025]=1;
+  }
+  this.restarting=true;
+ }
+ lifeStatus(){
+  const r=this.board.ram;
+  return {
+   blast:r[0x862]===8?r[0xb62]:0,
+   ready:r[19*32+16]===27 && r[18*32+16]===14,
+   ship:!r[0x1213]&&r[0xb62]===6&&!!r[0x1362],
+   move:!!r[0x1014],fire:!!r[0x1015],out:r[0x1820]===255
+  };
+ }
  eliminate(e){
   const r=this.board.ram,k=e.id,status=r[0x800+k];
   if([3,9].includes(status)){const offset=r[0x801+k];if(offset<=236)r[0x1100+offset+0x13]=0}
@@ -3211,8 +3236,10 @@ export class Swarm{
   this.clock+=dt*60.606060606;
   while(this.clock>=1){
    this.clock--;
-   r[0x1362]=clamp(Math.round((s.p[0].x+s.p[1].x)/(2*WIDTH))+8,8,232);
-   b.frame();this.sample(s);
+   if(!this.restarting)r[0x1362]=clamp(Math.round((s.p[0].x+s.p[1].x)/(2*WIDTH))+8,8,232);
+   b.frame();
+   if(this.restarting && r[0x1213])b.cpus[1].memorymap[5].base[0xee]=0xc9;
+   this.sample(s);
   }
  }
  sample(s){
